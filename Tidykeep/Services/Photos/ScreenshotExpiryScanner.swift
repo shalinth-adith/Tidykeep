@@ -16,9 +16,12 @@ nonisolated final class ScreenshotExpiryScanner: ScreenshotExpiryScanning {
     /// Verdicts below this are dropped rather than shown as "possible".
     static let minimumConfidence: Float = 0.6
 
-    init(photos: PhotoLibraryProviding, cache: ScanCache) {
+    private let tracker: ScanProgressTracker?
+
+    init(photos: PhotoLibraryProviding, cache: ScanCache, tracker: ScanProgressTracker? = nil) {
         self.photos = photos
         self.cache = cache
+        self.tracker = tracker
     }
 
     private struct AssetBox: @unchecked Sendable { let asset: PHAsset }
@@ -35,8 +38,10 @@ nonisolated final class ScreenshotExpiryScanner: ScreenshotExpiryScanning {
         var assets: [PHAsset] = []
         PHAsset.fetchAssets(withLocalIdentifiers: items.map(\.id), options: nil).enumerateObjects { asset, _, _ in assets.append(asset) }
 
+        tracker?.begin(.expired, total: assets.count)
         var found: [ExpiredScreenshot] = []
         var ocrRuns = 0
+        var lastSave = Date()
         let width = max(2, ProcessInfo.processInfo.activeProcessorCount)
         await withTaskGroup(of: (ExpiredScreenshot?, Bool).self) { group in
             var next = 0
@@ -50,8 +55,14 @@ nonisolated final class ScreenshotExpiryScanner: ScreenshotExpiryScanning {
             for _ in 0..<width { start() }
             for await (entry, ran) in group {
                 if Task.isCancelled { group.cancelAll(); return }
+                tracker?.advance(.expired)
                 if ran { ocrRuns += 1 }
                 if let entry { found.append(entry) }
+                // Keep what's been read so far if the app is closed mid-scan.
+                if ran, Date().timeIntervalSince(lastSave) > 60 {
+                    await cache.save()
+                    lastSave = Date()
+                }
                 start()
             }
         }

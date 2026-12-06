@@ -12,6 +12,7 @@ struct RootView: View {
     init(env: AppEnvironment) {
         self.env = env
         _showLaunch = State(initialValue: env.settings.hasCompletedOnboarding)
+        env.router.isLaunching = env.settings.hasCompletedOnboarding
     }
 
     /// Waits for the launch animation, so the sheet doesn't slide up over it.
@@ -96,9 +97,17 @@ struct RootView: View {
             if showLaunch {
                 LaunchView {
                     showLaunch = false
+                    env.router.isLaunching = false
+                    // Held back until now so the animation had the first second to itself.
+                    env.scanStore.scanIfNeeded()
                     presentWhatsNewIfNeeded()
                 }
             }
+        }
+        // The main scan stops if the screen locks, so keep the screen on while it runs.
+        // The extra checks afterwards don't hold it: the results are already usable.
+        .onChange(of: env.scanStore.scanStage.map { $0 != .extras } ?? false) { _, scanning in
+            UIApplication.shared.isIdleTimerDisabled = scanning
         }
         .onChange(of: scenePhase) { _, phase in
             guard phase == .active else { return }

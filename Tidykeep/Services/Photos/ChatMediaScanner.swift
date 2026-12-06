@@ -14,9 +14,12 @@ nonisolated final class ChatMediaScanner: ChatMediaScanning {
     private let cache: ScanCache
     private let aesthetics = AestheticsService()
 
-    init(sizes: AssetSizeService, cache: ScanCache) {
+    private let tracker: ScanProgressTracker?
+
+    init(sizes: AssetSizeService, cache: ScanCache, tracker: ScanProgressTracker? = nil) {
         self.sizes = sizes
         self.cache = cache
+        self.tracker = tracker
     }
 
     private struct AssetBox: @unchecked Sendable { let asset: PHAsset } // immutable PhotoKit snapshot
@@ -37,6 +40,7 @@ nonisolated final class ChatMediaScanner: ChatMediaScanning {
             if !asset.mediaSubtypes.contains(.photoScreenshot), !asset.isFavorite { assets.append(asset) }
         }
         guard !assets.isEmpty else { return [] }
+        tracker?.begin(.chats, total: assets.count)
 
         let width = max(4, ProcessInfo.processInfo.activeProcessorCount * 2)
         var found: [ChatSavedItem] = []
@@ -52,6 +56,7 @@ nonisolated final class ChatMediaScanner: ChatMediaScanning {
             for _ in 0..<width { start() }
             for await (item, readHeader) in group {
                 if Task.isCancelled { group.cancelAll(); return }
+                tracker?.advance(.chats)
                 if readHeader { headerReads += 1 }
                 if let item { found.append(item) }
                 start()

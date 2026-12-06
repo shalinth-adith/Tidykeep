@@ -17,8 +17,12 @@ struct HomeView: View {
             VStack(alignment: .leading, spacing: Spacing.l) {
                 brandRow
                     .padding(.top, Spacing.xs)
-                heroCard
+                HomeHero(vm: vm)
                     .rise(0, appeared)
+                if vm.scanStage != nil, !vm.photosLocked {
+                    HomeScanCard(vm: vm)
+                        .transition(.opacity)
+                }
                 // Locked: the banner's access button is the one action (QA L3).
                 if vm.photosLocked {
                     lockedBanner.rise(1, appeared)
@@ -43,6 +47,7 @@ struct HomeView: View {
         .toolbar(.hidden, for: .navigationBar)
         .navigationTitle("Home")
         .refreshable { vm.rescan() }
+        .animation(Motion.respecting(reduceMotion, Motion.standard), value: vm.scanStage)
         .onAppear {
             vm.onAppear()
             withAnimation(reduceMotion ? nil : Motion.standard) { appeared = true }
@@ -98,75 +103,6 @@ struct HomeView: View {
         .buttonStyle(PressableStyle())
         .disabled(disabled)
         .accessibilityLabel(Text(accessibility))
-    }
-
-    // MARK: Hero
-
-    private var heroCard: some View {
-        VStack(spacing: Spacing.m) {
-            StorageRing(snapshot: vm.storage, segments: vm.segments, scanProgress: vm.scanProgress,
-                        size: typeSize.isAccessibilitySize ? 150 : 176)
-            statusPill
-            // The ring shows only a percentage at accessibility sizes, so spell the rest out.
-            if typeSize.isAccessibilitySize, let storage = vm.storage {
-                Text("\(ByteFormatter.rounded(storage.availableBytes)) free of \(ByteFormatter.rounded(storage.totalBytes))")
-                    .font(Font.tidykeep.caption)
-                    .foregroundStyle(.white.opacity(0.85))
-                    .multilineTextAlignment(.center)
-            }
-        }
-        .frame(maxWidth: .infinity)
-        .padding(.vertical, Spacing.l)
-        .padding(.horizontal, Spacing.m)
-        .background(TidykeepGradient.hero, in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
-        .overlay(alignment: .topTrailing) { glowOrb.offset(x: 40, y: -40) }
-        .clipShape(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
-        .shadow(color: Color.tidykeep.accentDeep.opacity(0.35), radius: Elevation.floatingRadius, y: Elevation.floatingY)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(heroAccessibility)
-    }
-
-    /// A soft light in the corner so the gradient reads as a surface, not a flat fill.
-    private var glowOrb: some View {
-        Circle()
-            .fill(Color.white.opacity(0.14))
-            .frame(width: 180, height: 180)
-            .blur(radius: 30)
-            .allowsHitTesting(false)
-    }
-
-    @ViewBuilder private var statusPill: some View {
-        Group {
-            if vm.photosLocked {
-                Label("Photo access needed", systemImage: "lock.fill")
-            } else if let progress = vm.scanProgress {
-                Label("Checking photos · \(Int((progress * 100).rounded()))%", systemImage: "sparkles")
-                    .monospacedDigit()
-                    .contentTransition(.numericText())
-            } else if vm.isScanning {
-                Label("Looking for things to clean…", systemImage: "sparkles")
-            } else if vm.totalFreeable > 0 {
-                Label("Up to \(ByteFormatter.string(vm.totalFreeable)) can be freed", systemImage: "sparkles")
-                    .contentTransition(.numericText())
-            } else if vm.hasResults {
-                Label("All tidy. Nothing to clean right now", systemImage: "checkmark.circle.fill")
-            } else {
-                Label("Tap Scan to see what can be freed", systemImage: "sparkles")
-            }
-        }
-        // Plain text on the gradient, not a white capsule: the capsule looked like a button
-        // but did nothing, next to the real button below (UX review P3-7).
-        .font(Font.tidykeep.headline)
-        .foregroundStyle(.white)
-        .multilineTextAlignment(.center)
-        .fixedSize(horizontal: false, vertical: true)
-        .animation(Motion.standard, value: vm.totalFreeable)
-    }
-
-    private var heroAccessibility: Text {
-        guard let storage = vm.storage else { return Text("Loading storage") }
-        let base = "\(ByteFormatter.rounded(storage.availableBytes)) free of \(ByteFormatter.rounded(storage.totalBytes))"
-        return vm.totalFreeable > 0 ? Text("\(base). Up to \(ByteFormatter.string(vm.totalFreeable)) can be freed.") : Text(base)
     }
 
     // MARK: Stats
@@ -415,4 +351,87 @@ struct Rise: ViewModifier {
 
 extension View {
     func rise(_ index: Int, _ appeared: Bool) -> some View { modifier(Rise(index: index, appeared: appeared)) }
+}
+
+/// The storage card. Its own view so the percentage ticking during a scan redraws only
+/// this, not the whole Home screen.
+private struct HomeHero: View {
+    let vm: HomeViewModel
+    @Environment(\.dynamicTypeSize) private var typeSize
+
+    var body: some View {
+        VStack(spacing: Spacing.m) {
+            StorageRing(snapshot: vm.storage, segments: vm.segments, scanProgress: vm.scanProgress,
+                        size: typeSize.isAccessibilitySize ? 150 : 176)
+            statusPill
+            // The ring shows only a percentage at accessibility sizes, so spell the rest out.
+            if typeSize.isAccessibilitySize, let storage = vm.storage {
+                Text("\(ByteFormatter.rounded(storage.availableBytes)) free of \(ByteFormatter.rounded(storage.totalBytes))")
+                    .font(Font.tidykeep.caption)
+                    .foregroundStyle(.white.opacity(0.85))
+                    .multilineTextAlignment(.center)
+            }
+        }
+        .frame(maxWidth: .infinity)
+        .padding(.vertical, Spacing.l)
+        .padding(.horizontal, Spacing.m)
+        .background(TidykeepGradient.hero, in: RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
+        .overlay(alignment: .topTrailing) { glowOrb.offset(x: 40, y: -40) }
+        .clipShape(RoundedRectangle(cornerRadius: Radius.sheet, style: .continuous))
+        .shadow(color: Color.tidykeep.accentDeep.opacity(0.35), radius: Elevation.floatingRadius, y: Elevation.floatingY)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(heroAccessibility)
+    }
+
+    /// A soft light in the corner so the gradient reads as a surface, not a flat fill.
+    private var glowOrb: some View {
+        Circle()
+            .fill(Color.white.opacity(0.14))
+            .frame(width: 180, height: 180)
+            .blur(radius: 30)
+            .allowsHitTesting(false)
+    }
+
+    @ViewBuilder private var statusPill: some View {
+        Group {
+            if vm.photosLocked {
+                Label("Photo access needed", systemImage: "lock.fill")
+            } else if let progress = vm.scanProgress {
+                Label("Scanning · \(Int((progress * 100).rounded(.down)))%", systemImage: "sparkles")
+                    .monospacedDigit()
+                    .contentTransition(.numericText())
+            } else if vm.totalFreeable > 0 {
+                Label("Up to \(ByteFormatter.string(vm.totalFreeable)) can be freed", systemImage: "sparkles")
+                    .contentTransition(.numericText())
+            } else if vm.hasResults {
+                Label("All tidy. Nothing to clean right now", systemImage: "checkmark.circle.fill")
+            } else {
+                Label("Tap Scan to see what can be freed", systemImage: "sparkles")
+            }
+        }
+        // Plain text on the gradient, not a white capsule: the capsule looked like a button
+        // but did nothing, next to the real button below (UX review P3-7).
+        .font(Font.tidykeep.headline)
+        .foregroundStyle(.white)
+        .multilineTextAlignment(.center)
+        .fixedSize(horizontal: false, vertical: true)
+        .animation(Motion.standard, value: vm.totalFreeable)
+    }
+
+    private var heroAccessibility: Text {
+        guard let storage = vm.storage else { return Text("Loading storage") }
+        let base = "\(ByteFormatter.rounded(storage.availableBytes)) free of \(ByteFormatter.rounded(storage.totalBytes))"
+        return vm.totalFreeable > 0 ? Text("\(base). Up to \(ByteFormatter.string(vm.totalFreeable)) can be freed.") : Text(base)
+    }
+}
+
+/// The progress card, reading the fast-changing progress on its own.
+private struct HomeScanCard: View {
+    let vm: HomeViewModel
+
+    var body: some View {
+        if let scan = vm.scan {
+            ScanProgressCard(progress: scan, foundBytes: vm.foundSoFar)
+        }
+    }
 }

@@ -17,7 +17,14 @@ final class HomeViewModel {
 
     var storage: StorageSnapshot? { scanStore.storage.value }
     var isScanning: Bool { scanStore.isScanning }
-    var scanProgress: Double? { scanStore.similarProgress }
+    /// The scan's stage; changes rarely, so whole screens may read it.
+    var scanStage: ScanProgress.Phase? { scanStore.scanStage }
+    /// What the running scan is doing; nil when idle.
+    var scan: ScanProgress? { scanStore.progress }
+    /// The main scan's progress 0…1, for the ring and the status line (nil once results are usable).
+    var scanProgress: Double? { scanStore.progress.flatMap { $0.isMainScan ? $0.fraction : nil } }
+    /// What this scan has found so far.
+    var foundSoFar: Int64 { scanStore.totalFreeableBytes }
     var photosLocked: Bool { !scanStore.photosPermission.canRead }
     var photosPermission: PermissionState { scanStore.photosPermission }
     var lastScanDate: Date? { scanStore.lastSummary?.finishedAt }
@@ -44,7 +51,9 @@ final class HomeViewModel {
     var hasResults: Bool { scanStore.lastSummary != nil || scanStore.totalFreeableBytes > 0 }
 
     var totalFreeable: Int64 {
-        scanStore.isScanning ? max(scanStore.totalFreeableBytes, scanStore.lastSummary?.totalFreeable ?? 0)
+        // Until this launch's scan has finished, the last scan's total stands in: before it
+        // even starts the live lists are empty, and Home must not claim "All tidy".
+        scanStore.isScanning || !scanStore.hasScanned ? max(scanStore.totalFreeableBytes, scanStore.lastSummary?.totalFreeable ?? 0)
                              : scanStore.totalFreeableBytes
     }
 
@@ -123,7 +132,10 @@ final class HomeViewModel {
     var hiddenCategoryCount: Int { categories.count - homeCategories.count }
 
     func onAppear() {
-        if case .idle = scanStore.storage { scanStore.scan() }
+        // The ring needs its numbers at once; the scan itself waits for the opening
+        // animation to finish, so the two don't compete for the first second.
+        scanStore.loadStorageOnly()
+        if !router.isLaunching { scanStore.scanIfNeeded() }
     }
 
     /// Primary action: start a scan if there are no results yet, otherwise show them.

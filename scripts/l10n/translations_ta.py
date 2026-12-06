@@ -306,3 +306,25 @@ T.update({
  "Privacy policy": "தனியுரிமைக் கொள்கை",
  "Support": "உதவி",
 })
+
+# Build 10: scan progress card, What's New
+T.update({
+ "Scanning your iPhone": "உங்கள் iPhone ஸ்கேன் செய்யப்படுகிறது",
+ "Getting ready…": "தயாராகிறது…",
+ "Measuring videos and screenshots · %@ of %@": "வீடியோக்கள், ஸ்கிரீன்ஷாட்களின் அளவு பார்க்கப்படுகிறது · %@ / %@",
+ "Checking photos · %@ of %@": "புகைப்படங்கள் சரிபார்க்கப்படுகின்றன · %@ / %@",
+ "Finishing up…": "முடிக்கப்படுகிறது…",
+ "%lld%%": "%lld%%",
+ "Found so far: %@": "இதுவரை கண்டது: %@",
+ "Your results are ready": "உங்கள் முடிவுகள் தயார்",
+ "Still checking videos and screenshots · %lld%%. You can start cleaning now.": "வீடியோக்களும் ஸ்கிரீன்ஷாட்களும் இன்னும் சரிபார்க்கப்படுகின்றன · %lld%%. இப்போதே சுத்தம் செய்யத் தொடங்கலாம்.",
+ "Keep Tidykeep open while it scans.": "ஸ்கேன் நடக்கும்போது Tidykeep-ஐ திறந்தே வையுங்கள்.",
+ "Nothing is deleted while scanning. You choose every item.": "ஸ்கேன் செய்யும்போது எதுவும் நீக்கப்படாது. ஒவ்வொன்றையும் நீங்களே தேர்வு செய்கிறீர்கள்.",
+ "Everything is checked on your iPhone. Nothing is uploaded.": "எல்லாமே உங்கள் iPhone-இலேயே சரிபார்க்கப்படுகிறது. எதுவும் பதிவேற்றப்படாது.",
+ "The first scan takes the longest. Later scans are much faster.": "முதல் ஸ்கேனுக்குத்தான் அதிக நேரம் ஆகும். அடுத்த ஸ்கேன்கள் மிக வேகமாக இருக்கும்.",
+ "Scanning · %lld%%": "ஸ்கேன் செய்கிறது · %lld%%",
+ "Clearer scan progress": "தெளிவான ஸ்கேன் முன்னேற்றம்",
+ "One percentage for the whole scan, with what is being checked right now.": "முழு ஸ்கேனுக்கும் ஒரே சதவீதம், இப்போது எது சரிபார்க்கப்படுகிறது என்பதுடன்.",
+ "Faster first results": "முதல் முடிவுகள் விரைவாக",
+ "Photos are checked first, so you can start cleaning sooner. A scan you leave doesn't start over.": "புகைப்படங்கள் முதலில் சரிபார்க்கப்படுவதால், விரைவில் சுத்தம் செய்யத் தொடங்கலாம். பாதியில் விட்ட ஸ்கேன் மீண்டும் முதலிலிருந்து தொடங்காது.",
+})

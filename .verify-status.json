@@ -1,1 +1,13 @@
-{"feature": "project-wide", "status": "PASSED_WITH_WARNINGS", "mode": "mvp", "platform": "ios", "database_type": "none", "steps_passed": ["build", "typecheck", "tests", "visual", "placeholder"], "steps_failed": [], "report_path": "verification-report.md", "screenshots_dir": "docs/verification-screenshots/2026-12-04/", "timestamp": "2026-12-04T10:00:00Z"}
+{
+  "feature": "project-wide",
+  "status": "PASSED_WITH_WARNINGS",
+  "mode": "production",
+  "platform": "ios",
+  "database_type": "none",
+  "steps_passed": ["build", "typecheck", "tests", "review", "visual", "placeholder", "privacy-gates"],
+  "steps_failed": [],
+  "steps_warn": ["lint", "physical-device"],
+  "report_path": "verification-report.md",
+  "screenshots_dir": "docs/verification-screenshots/2026-12-06/",
+  "timestamp": "2026-12-06T18:15:00Z"
+}

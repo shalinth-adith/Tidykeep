@@ -19,9 +19,11 @@ nonisolated struct AssetStorageInfo: Sendable, Equatable {
 actor AssetSizeService {
     private let cache: ScanCache?
     private var memo: [String: AssetStorageInfo] = [:]
+    private let tracker: ScanProgressTracker?
 
-    init(cache: ScanCache? = nil) {
+    init(cache: ScanCache? = nil, tracker: ScanProgressTracker? = nil) {
         self.cache = cache
+        self.tracker = tracker
     }
 
     func fillSizes(_ items: [MediaItem]) async -> [MediaItem] {
@@ -36,7 +38,7 @@ actor AssetSizeService {
         if !missing.isEmpty {
             // Resource reads are slow (~ms each) and independent: do them in parallel,
             // off this actor, so other callers aren't queued behind a big first read.
-            let found = await Self.readSizes(missing)
+            let found = await Self.readSizes(missing, tracker: tracker)
             for (id, info, modified) in found {
                 memo[id] = info
                 await cache?.store(info, for: id, modified: modified)
@@ -57,19 +59,22 @@ actor AssetSizeService {
 
     private struct Boxed: @unchecked Sendable { let assets: [PHAsset] } // immutable snapshots
 
+    /// Reads in small slices, so the scan's progress can count them as they finish.
     @concurrent
-    private static func readSizes(_ ids: [String]) async -> [(String, AssetStorageInfo, Date?)] {
+    private static func readSizes(_ ids: [String], tracker: ScanProgressTracker?) async -> [(String, AssetStorageInfo, Date?)] {
         var assets: [PHAsset] = []
         PHAsset.fetchAssets(withLocalIdentifiers: ids, options: nil).enumerateObjects { asset, _, _ in assets.append(asset) }
-        let lanes = max(2, ProcessInfo.processInfo.activeProcessorCount)
-        let chunk = max(1, (assets.count + lanes - 1) / lanes)
-        let chunks = stride(from: 0, to: assets.count, by: chunk).map { Boxed(assets: Array(assets[$0..<min($0 + chunk, assets.count)])) }
+        tracker?.addTotal(.sizes, assets.count)
+        let slice = 32
+        let chunks = stride(from: 0, to: assets.count, by: slice).map { Boxed(assets: Array(assets[$0..<min($0 + slice, assets.count)])) }
         return await withTaskGroup(of: [(String, AssetStorageInfo, Date?)].self) { group in
             for box in chunks {
                 group.addTask {
-                    box.assets.compactMap { asset in
+                    let part = box.assets.compactMap { asset in
                         storageInfo(of: asset).map { (asset.localIdentifier, $0, asset.modificationDate) }
                     }
+                    tracker?.advance(.sizes, by: box.assets.count)
+                    return part
                 }
             }
             var all: [(String, AssetStorageInfo, Date?)] = []

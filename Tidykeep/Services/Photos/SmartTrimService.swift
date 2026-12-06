@@ -48,9 +48,12 @@ nonisolated final class SmartTrimService: SmartTrimScanning, VideoTrimming {
     private let photos: PhotoLibraryProviding
     private let cache: ScanCache
 
-    init(photos: PhotoLibraryProviding, cache: ScanCache) {
+    private let tracker: ScanProgressTracker?
+
+    init(photos: PhotoLibraryProviding, cache: ScanCache, tracker: ScanProgressTracker? = nil) {
         self.photos = photos
         self.cache = cache
+        self.tracker = tracker
     }
 
     // MARK: - Scanning
@@ -64,9 +67,11 @@ nonisolated final class SmartTrimService: SmartTrimScanning, VideoTrimming {
             ($0.duration ?? 0) >= SmartTrimEngine.minimumDuration && !$0.isFavorite && !$0.isCloudOnly
         }
         guard !videos.isEmpty else { return [] }
+        tracker?.begin(.trims, total: videos.count)
 
         var found: [TrimCandidate] = []
         var analysed = 0
+        var lastSave = Date()
         await withTaskGroup(of: (TrimCandidate?, Bool).self) { group in
             var next = 0
             func start() {
@@ -79,8 +84,14 @@ nonisolated final class SmartTrimService: SmartTrimScanning, VideoTrimming {
             for _ in 0..<2 { start() }
             for await (candidate, ran) in group {
                 if Task.isCancelled { group.cancelAll(); return }
+                tracker?.advance(.trims)
                 if ran { analysed += 1 }
                 if let candidate { found.append(candidate) }
+                // Each video is decoded once; keep that work if the app is closed mid-scan.
+                if ran, Date().timeIntervalSince(lastSave) > 60 {
+                    await cache.save()
+                    lastSave = Date()
+                }
                 start()
             }
         }

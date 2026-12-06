@@ -29,12 +29,13 @@ struct AppEnvironment {
         // Contacts and calendar backups expire after 90 days (QA M2).
         BackupStore.prune()
         let cache = ScanCache()
-        let sizes = AssetSizeService(cache: cache)
+        let tracker = ScanProgressTracker()
+        let sizes = AssetSizeService(cache: cache, tracker: tracker)
         let photos = PhotoLibraryService(sizes: sizes)
         let contacts = ContactsService()
         let calendar = CalendarService()
         let livePhotoService = LivePhotoService(sizes: sizes)
-        let smartTrim = SmartTrimService(photos: photos, cache: cache)
+        let smartTrim = SmartTrimService(photos: photos, cache: cache, tracker: tracker)
 
         return AppEnvironment(
             permissions: permissions,
@@ -48,12 +49,13 @@ struct AppEnvironment {
             deletion: DeletionService(contacts: contacts, calendar: calendar),
             libraryMonitor: LibraryChangeMonitor(),
             scanStore: ScanStore(permissions: permissions, storage: DeviceStorageService(), photos: photos,
-                                 similarity: SimilarityEngine(sizes: sizes, cache: cache), contactsScanner: contacts,
+                                 similarity: SimilarityEngine(sizes: sizes, cache: cache, tracker: tracker), contactsScanner: contacts,
                                  calendarScanner: calendar,
-                                 chatScanner: ChatMediaScanner(sizes: sizes, cache: cache),
-                                 expiryScanner: ScreenshotExpiryScanner(photos: photos, cache: cache),
+                                 chatScanner: ChatMediaScanner(sizes: sizes, cache: cache, tracker: tracker),
+                                 expiryScanner: ScreenshotExpiryScanner(photos: photos, cache: cache, tracker: tracker),
                                  livePhotoScanner: livePhotoService,
-                                 trimScanner: smartTrim),
+                                 trimScanner: smartTrim,
+                                 tracker: tracker),
             cart: CleanupCart(),
             settings: SettingsStore(),
             router: AppRouter()

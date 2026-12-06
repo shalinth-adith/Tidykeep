@@ -64,17 +64,22 @@ final class DashboardViewModel {
     /// Freeable total with each asset counted once (FR-DASH-6); the last scan's total
     /// until this one finishes.
     var totalFreeable: Int64 {
-        scanStore.isScanning ? max(scanStore.totalFreeableBytes, scanStore.lastSummary?.totalFreeable ?? 0)
+        // Until this launch's scan has finished, the last scan's total stands in: before it
+        // even starts the live lists are empty, and Home must not claim "All tidy".
+        scanStore.isScanning || !scanStore.hasScanned ? max(scanStore.totalFreeableBytes, scanStore.lastSummary?.totalFreeable ?? 0)
                              : scanStore.totalFreeableBytes
     }
 
     var isScanning: Bool { scanStore.isScanning }
+    var scanStage: ScanProgress.Phase? { scanStore.scanStage }
 
     /// New or edited photos arrived while the app was open.
     var showStaleBanner: Bool { scanStore.isStale && !scanStore.isScanning }
 
     /// Progress of the long photo scan, for the hero (nil when idle).
-    var scanProgress: Double? { scanStore.similarProgress }
+    var scanProgress: Double? { scanStore.progress.flatMap { $0.isMainScan ? $0.fraction : nil } }
+    /// What the running scan is doing; nil when idle.
+    var scan: ScanProgress? { scanStore.progress }
 
     /// The card shows last-known numbers while a fresh scan runs.
     func isRefreshing(_ category: CleanupCategory) -> Bool {
@@ -182,7 +187,7 @@ final class DashboardViewModel {
     func openCalibration() { router.open(.calibration) }
 
     func onAppear() {
-        if case .idle = scanStore.storage { scanStore.scan() }
+        scanStore.scanIfNeeded()
     }
 
     func rescan() { scanStore.scan() }

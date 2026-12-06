@@ -16,6 +16,10 @@ struct DashboardView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: Spacing.l) {
+                if vm.scanStage != nil, !vm.showPhotosLocked {
+                    DashboardScanCard(vm: vm)
+                        .transition(.opacity)
+                }
                 summaryCard
                     .padding(.top, Spacing.xs)
                     .rise(0, appeared)
@@ -101,7 +105,6 @@ struct DashboardView: View {
                         .fixedSize(horizontal: false, vertical: true)
                 }
                 Spacer(minLength: Spacing.s)
-                if vm.isScanning { ProgressView().controlSize(.regular).tint(Color.tidykeep.accent) }
             }
             StorageBar(snapshot: vm.storage, segments: vm.segments)
             if vm.recommendedCount > 0 {
@@ -128,7 +131,6 @@ struct DashboardView: View {
         if let storage = vm.storage {
             parts.append(Text("\(ByteFormatter.rounded(storage.availableBytes)) free of \(ByteFormatter.rounded(storage.totalBytes))"))
         }
-        if let progress = vm.scanProgress { parts.append(Text("checking \(Int((progress * 100).rounded()))%")) }
         return parts.dropFirst().reduce(parts.first ?? Text("")) { $0 + Text(" · ") + $1 }
     }
 
@@ -178,6 +180,17 @@ struct DashboardView: View {
             SecondaryButton(title: vm.photosPermission == .notDetermined ? "Continue" : "Open Settings") {
                 Task { await vm.requestPhotosAccess() }
             }
+        }
+    }
+}
+
+/// The progress card on its own, so the ticking percentage doesn't redraw every result card.
+private struct DashboardScanCard: View {
+    let vm: DashboardViewModel
+
+    var body: some View {
+        if let scan = vm.scan {
+            ScanProgressCard(progress: scan, foundBytes: vm.totalFreeable)
         }
     }
 }

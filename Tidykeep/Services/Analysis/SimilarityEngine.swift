@@ -16,10 +16,13 @@ nonisolated final class SimilarityEngine: SimilarityScanning {
     private let printer = FeaturePrintService()
     private let timings = StageTimings()
 
-    init(sizes: AssetSizeService, cache: ScanCache, config: SimilarityConfig = .current) {
+    private let tracker: ScanProgressTracker?
+
+    init(sizes: AssetSizeService, cache: ScanCache, config: SimilarityConfig = .current, tracker: ScanProgressTracker? = nil) {
         self.sizes = sizes
         self.cache = cache
         self.config = config
+        self.tracker = tracker
     }
 
     func scan() -> AsyncStream<SimilarityEvent> {
@@ -61,6 +64,7 @@ nonisolated final class SimilarityEngine: SimilarityScanning {
             if !asset.mediaSubtypes.contains(.photoScreenshot) { photos.append(asset) }
         }
         let total = photos.count
+        tracker?.begin(.photos, total: total)
         out.yield(.progress(processed: 0, total: total))
         guard total > 0 else { return }
 
@@ -79,6 +83,9 @@ nonisolated final class SimilarityEngine: SimilarityScanning {
         var blurry: [MediaItem] = []
         var accidental: [AccidentalShot] = []
         var lastEmit = Date()
+        var lastProgress = Date()
+        var lastSave = Date()
+        var completed = 0
         #if DEBUG
         let probe = CalibrationProbe()
         grouper.onCompare = { probe.record(a: $0, b: $1, featureDistance: $2, hashDistance: $3, seconds: $4) }
@@ -113,6 +120,14 @@ nonisolated final class SimilarityEngine: SimilarityScanning {
                 }
                 pending[loaded.index] = loaded
                 startNext()
+                // Count photos as they finish, not as they reach the grouper in date order:
+                // one slow photo at the front of the queue used to hold the percentage still.
+                completed += 1
+                tracker?.advance(.photos)
+                if Date().timeIntervalSince(lastProgress) > 0.25 {
+                    out.yield(.progress(processed: completed, total: total))
+                    lastProgress = Date()
+                }
 
                 while let entry = pending.removeValue(forKey: nextToFeed) {
                     nextToFeed += 1
@@ -143,8 +158,13 @@ nonisolated final class SimilarityEngine: SimilarityScanning {
                     await emitChanges(grouper: grouper, itemsByID: itemsByID, sharpnessByID: sharpnessByID,
                                       groupIDs: &groupIDs, emitted: &emitted, out: out)
                     timings.addWall(emit: Date().timeIntervalSince(emitStart))
-                    out.yield(.progress(processed: nextToFeed, total: total))
                     lastEmit = Date()
+                    // Save as we go: a first scan interrupted at 60% resumes from there
+                    // next time instead of starting over.
+                    if Date().timeIntervalSince(lastSave) > 60 {
+                        await cache.save()
+                        lastSave = Date()
+                    }
                 }
             }
         }

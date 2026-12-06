@@ -17,8 +17,13 @@ struct PrimaryButton: View {
                     Image(systemName: systemImage)
                 }
                 Text(title)
+                    .multilineTextAlignment(.center)
+                    .minimumScaleFactor(0.8)
             }
             .font(Font.tidykeep.headline)
+            // Room at the sides and for a second line, so large text is never cut off.
+            .padding(.horizontal, Spacing.m)
+            .padding(.vertical, Spacing.xs)
             .frame(maxWidth: .infinity, minHeight: 52)
             .foregroundStyle(foreground)
             .background(background, in: Capsule())

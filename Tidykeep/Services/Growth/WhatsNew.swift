@@ -15,6 +15,10 @@ nonisolated enum WhatsNew {
 
     /// Newest first. Add an entry per release; the sheet shows the one for the running build.
     static let releases: [(build: String, items: [WhatsNewItem])] = [
+        ("10", [
+            WhatsNewItem(symbol: "percent", title: "Clearer scan progress", detail: "One percentage for the whole scan, with what is being checked right now."),
+            WhatsNewItem(symbol: "bolt", title: "Faster first results", detail: "Photos are checked first, so you can start cleaning sooner. A scan you leave doesn't start over."),
+        ]),
         ("6", [
             WhatsNewItem(symbol: "hand.raised.fingers.spread", title: "Accidental Shots", detail: "Pocket shots, black frames and a finger over the lens, found for you."),
             WhatsNewItem(symbol: "scissors", title: "Smart Trim", detail: "Cuts the dark, empty stretches out of videos and keeps the rest at full quality."),

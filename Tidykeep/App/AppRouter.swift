@@ -29,6 +29,8 @@ enum Sheet: Identifiable {
 final class AppRouter {
     var path: [Route] = []
     var sheet: Sheet?
+    /// The opening animation is still on screen. The first scan waits for it.
+    var isLaunching = false
 
     /// Compare and Swipe carry their own bottom controls, so the global bar steps aside.
     var hidesSelectionBar: Bool {

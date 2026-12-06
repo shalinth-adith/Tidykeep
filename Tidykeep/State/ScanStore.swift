@@ -45,30 +45,30 @@ final class ScanStore {
     private(set) var contactsPermission: PermissionState
     private(set) var calendarPermission: PermissionState
     /// Old and duplicate calendar events (bonus: calendar cleanup).
-    private(set) var calendar: Loadable<CalendarFindings> = .idle
+    private(set) var calendar: Loadable<CalendarFindings> = .idle { didSet { resultsVersion &+= 1 } }
     /// Bumped after every calendar load, so the cart can drop stale event removals.
     private(set) var calendarLoadCount = 0
     private(set) var storage: Loadable<StorageSnapshot> = .idle
-    private(set) var screenshots: Loadable<[MediaItem]> = .idle
-    private(set) var videos: Loadable<[MediaItem]> = .idle
+    private(set) var screenshots: Loadable<[MediaItem]> = .idle { didSet { resultsVersion &+= 1 } }
+    private(set) var videos: Loadable<[MediaItem]> = .idle { didSet { resultsVersion &+= 1 } }
     /// Groups stream in while the similarity scan runs; `similarProgress` is nil when idle.
-    private(set) var similar: Loadable<[SimilarGroup]> = .idle
-    private(set) var similarProgress: Double?
+    private(set) var similar: Loadable<[SimilarGroup]> = .idle { didSet { resultsVersion &+= 1 } }
+    private(set) var similarProgress: Double? { didSet { resultsVersion &+= 1 } }
     /// Photos the similarity scan scored as out of focus (bonus: blurry detection).
-    private(set) var blurry: Loadable<[MediaItem]> = .idle
+    private(set) var blurry: Loadable<[MediaItem]> = .idle { didSet { resultsVersion &+= 1 } }
     /// Pocket shots, black frames, a finger over the lens. From the same photo scan (bonus).
-    private(set) var accidental: Loadable<[AccidentalShot]> = .idle
+    private(set) var accidental: Loadable<[AccidentalShot]> = .idle { didSet { resultsVersion &+= 1 } }
     /// Videos with dark or blank stretches, biggest saving first (bonus: Smart Trim).
-    private(set) var trims: Loadable<[TrimCandidate]> = .idle
-    private(set) var contacts: Loadable<[DuplicateContactGroup]> = .idle
+    private(set) var trims: Loadable<[TrimCandidate]> = .idle { didSet { resultsVersion &+= 1 } }
+    private(set) var contacts: Loadable<[DuplicateContactGroup]> = .idle { didSet { resultsVersion &+= 1 } }
     /// Bumped after every contacts load, so the cart can drop stale contact changes.
     private(set) var contactsLoadCount = 0
     /// Images saved from messaging apps, most confident first (bonus: smart categories).
-    private(set) var chats: Loadable<[ChatSavedItem]> = .idle
+    private(set) var chats: Loadable<[ChatSavedItem]> = .idle { didSet { resultsVersion &+= 1 } }
     /// Screenshots whose content has expired (bonus: smart categories).
-    private(set) var expired: Loadable<[ExpiredScreenshot]> = .idle
+    private(set) var expired: Loadable<[ExpiredScreenshot]> = .idle { didSet { resultsVersion &+= 1 } }
     /// Live Photos whose clip can be dropped once a still is saved (bonus).
-    private(set) var livePhotos: Loadable<[LivePhotoCandidate]> = .idle
+    private(set) var livePhotos: Loadable<[LivePhotoCandidate]> = .idle { didSet { resultsVersion &+= 1 } }
     #if DEBUG
     /// Statistics from the last similar-photo scan, for the calibration screen.
     private(set) var calibration: CalibrationData?
@@ -78,6 +78,27 @@ final class ScanStore {
     private(set) var lastSummary: ScanSummary?
     /// A scan is running (results may still change).
     private(set) var isScanning = false
+    /// What the running scan is doing and how far along it is; nil when idle. Changes five
+    /// times a second, so only the small views that draw the percentage should read it.
+    private(set) var progress: ScanProgress?
+    /// The scan's stage alone; changes three times a scan. Screens read this, not `progress`,
+    /// so they aren't redrawn on every tick.
+    private(set) var scanStage: ScanProgress.Phase?
+    /// Bumped whenever a result list changes. The totals below are worked out once per
+    /// change and remembered: on a big library adding up every item on each redraw froze scrolling.
+    private(set) var resultsVersion = 0
+    @ObservationIgnored private var totalsVersion = -1
+    @ObservationIgnored private var cachedTotal: Int64 = 0
+    @ObservationIgnored private var cachedBytes: [CleanupCategory: Int64] = [:]
+    @ObservationIgnored private var cachedCounts: [CleanupCategory: Int] = [:]
+    /// A scan has been started at least once this launch.
+    private(set) var hasScanned = false
+    private var phase: ScanProgress.Phase = .measuring
+    private let tracker: ScanProgressTracker
+    private var tickTask: Task<Void, Never>?
+    /// Assets deleted while this scan was running. A scanner that listed the library before
+    /// the delete would otherwise hand them back, and they'd reappear in a category.
+    private var removedDuringScan: Set<String> = []
     /// Photos were added or edited in the library since the last scan finished.
     private(set) var isStale = false
     /// Photos the user explicitly chose as Best. A rescan recomputes groups from scratch,
@@ -108,10 +129,10 @@ final class ScanStore {
     /// Trimmed originals and their copies. Kept until the original is deleted (done) or
     /// the copy is (then the original is offered again). While both exist, the original
     /// is listed as waiting for Review, so a relaunch can't lose the saving (QA T2).
-    private(set) var trimPairs: [TrimPair]
+    private(set) var trimPairs: [TrimPair] { didSet { resultsVersion &+= 1 } }
     private static let trimPairsKey = "trimPairs"
     /// Live Photos already converted (and the stills made from them), so they aren't offered twice.
-    private(set) var convertedLivePhotos: Set<String>
+    private(set) var convertedLivePhotos: Set<String> { didSet { resultsVersion &+= 1 } }
     private static let convertedLivePhotosKey = "convertedLivePhotos"
     /// One storage reading per day, for the forecast on Home (bonus).
     private(set) var storageHistory: [StorageSample]
@@ -128,8 +149,10 @@ final class ScanStore {
          expiryScanner: ScreenshotExpiryScanning? = nil,
          livePhotoScanner: LivePhotoScanning? = nil,
          trimScanner: SmartTrimScanning? = nil,
+         tracker: ScanProgressTracker = ScanProgressTracker(),
          defaults: UserDefaults = .standard) {
         self.defaults = defaults
+        self.tracker = tracker
         self.bestOverrides = Set(defaults.stringArray(forKey: Self.bestOverridesKey) ?? [])
         self.compressedVideos = Set(defaults.stringArray(forKey: Self.compressedVideosKey) ?? [])
         self.permissions = permissions
@@ -204,6 +227,24 @@ final class ScanStore {
     /// Everything that can be freed, counting each asset once even if it appears in
     /// several categories (FR-DASH-6).
     var totalFreeableBytes: Int64 {
+        refreshTotalsIfNeeded()
+        return cachedTotal
+    }
+
+    private func refreshTotalsIfNeeded() {
+        let version = resultsVersion // read first: this is what views observe
+        guard totalsVersion != version else { return }
+        cachedTotal = computeTotalFreeableBytes()
+        cachedBytes = [:]
+        cachedCounts = [:]
+        for category in CleanupCategory.allCases {
+            cachedBytes[category] = computeBytes(category)
+            cachedCounts[category] = computeCount(category)
+        }
+        totalsVersion = version
+    }
+
+    private func computeTotalFreeableBytes() -> Int64 {
         var seen = Set<String>()
         var total: Int64 = 0
         let candidates = (screenshots.value ?? []) + (videos.value ?? []) + (blurry.value ?? [])
@@ -250,25 +291,77 @@ final class ScanStore {
         contactsPermission = await permissions.requestContacts()
     }
 
-    /// Runs every category scan concurrently, cheapest first. Cancels any scan in flight.
+    /// Starts the first scan of this launch, unless one has already run.
+    func scanIfNeeded() {
+        if !hasScanned { scan() }
+    }
+
+    /// Reads device storage only, so Home has its ring before the scan starts.
+    func loadStorageOnly() {
+        guard storage.value == nil else { return }
+        Task { await loadStorage() }
+    }
+
+    /// Runs the scan in three stages. Cancels any scan in flight.
+    ///
+    /// 1. Quick lists: storage, contacts, calendar, and the sizes of screenshots, videos
+    ///    and Live Photos.
+    /// 2. Every photo: similar shots, blurry and accidental ones.
+    /// 3. Extra checks: chat photos, expired screenshots, videos with dark parts.
+    ///
+    /// Everything used to start at once. On a real library the size reads for a couple of
+    /// thousand videos, the screenshot OCR and the video decoding then took every worker
+    /// thread, and the photo pass (the only part with a percentage) sat near 0% for most
+    /// of a minute. In stages, each part has the processor to itself, the percentage
+    /// covers the whole main scan, and the results are usable after stage 2.
     func scan() {
         scanTask?.cancel()
+        tickTask?.cancel()
         Log.scan.debug("Scan started (photos: \(String(describing: self.photosPermission), privacy: .public), contacts: \(String(describing: self.contactsPermission), privacy: .public))")
+        hasScanned = true
         isScanning = true
         isStale = false
+        tracker.reset()
+        removedDuringScan = []
+        phase = .measuring
+        scanStage = .measuring
+        progress = .start
+        tickTask = Task { [weak self] in
+            while !Task.isCancelled {
+                self?.refreshProgress()
+                try? await Task.sleep(for: .milliseconds(200))
+            }
+        }
         scanTask = Task {
-            defer { if !Task.isCancelled { isScanning = false } }
+            defer {
+                if !Task.isCancelled {
+                    tickTask?.cancel()
+                    isScanning = false
+                    progress = nil
+                    scanStage = nil
+                }
+            }
             async let a: Void = loadStorage()
             async let b: Void = loadScreenshots()
             async let c: Void = loadVideos()
             async let d: Void = loadContacts()
             async let f: Void = loadCalendar()
-            async let g: Void = loadChats()
-            async let h: Void = loadExpired()
             async let i: Void = loadLivePhotos()
-            async let j: Void = loadTrims()
-            async let e: Void = loadSimilar()
-            _ = await (a, b, c, d, e, f, g, h, i, j)
+            _ = await (a, b, c, d, f, i)
+            guard !Task.isCancelled else { return }
+
+            enter(.photos)
+            await loadSimilar()
+            guard !Task.isCancelled else { return }
+            // The main results are in: keep them even if the app is closed during the
+            // extra checks, which can take minutes on a first scan.
+            saveSummary(keepingUnfinished: true)
+
+            enter(.extras)
+            async let g: Void = finishing(.chats) { await self.loadChats() }
+            async let h: Void = finishing(.expired) { await self.loadExpired() }
+            async let j: Void = finishing(.trims) { await self.loadTrims() }
+            _ = await (g, h, j)
             guard !Task.isCancelled else { return }
             saveSummary()
             WidgetBridge.update(freeableBytes: totalFreeableBytes)
@@ -276,8 +369,28 @@ final class ScanStore {
         }
     }
 
+    /// Marks an extra check complete when it returns, including when it had nothing to do,
+    /// so its share of the bar fills.
+    private func finishing(_ unit: ScanUnit, _ work: () async -> Void) async {
+        await work()
+        if !Task.isCancelled { tracker.finish(unit) }
+    }
+
+    private func enter(_ next: ScanProgress.Phase) {
+        phase = next
+        scanStage = next
+        refreshProgress()
+    }
+
+    private func refreshProgress() {
+        guard isScanning else { return }
+        let next = ScanProgress.make(phase: phase, tracker: tracker).notBelow(progress)
+        if next != progress { progress = next }
+    }
+
     /// Removes deleted assets from every result list without a rescan.
     func removeAssets(_ ids: Set<String>) {
+        if isScanning { removedDuringScan.formUnion(ids) }
         if !bestOverrides.isDisjoint(with: ids) {
             bestOverrides.subtract(ids)
             saveBestOverrides()
@@ -319,8 +432,8 @@ final class ScanStore {
                 return group
             })
         }
-        saveSummary()
-        WidgetBridge.update(freeableBytes: totalFreeableBytes)
+        saveSummary(keepingUnfinished: isScanning)
+        if !isScanning { WidgetBridge.update(freeableBytes: totalFreeableBytes) }
         Task { await loadStorage() }
     }
 
@@ -353,6 +466,16 @@ final class ScanStore {
     }
 
     private func liveBytes(_ category: CleanupCategory) -> Int64 {
+        refreshTotalsIfNeeded()
+        return cachedBytes[category] ?? 0
+    }
+
+    private func liveCount(_ category: CleanupCategory) -> Int {
+        refreshTotalsIfNeeded()
+        return cachedCounts[category] ?? 0
+    }
+
+    private func computeBytes(_ category: CleanupCategory) -> Int64 {
         switch category {
         case .screenshots: screenshotBytes
         case .videos: videoBytes
@@ -367,7 +490,7 @@ final class ScanStore {
         }
     }
 
-    private func liveCount(_ category: CleanupCategory) -> Int {
+    private func computeCount(_ category: CleanupCategory) -> Int {
         switch category {
         case .screenshots: screenshots.value?.count ?? 0
         case .videos: videos.value?.count ?? 0
@@ -384,13 +507,31 @@ final class ScanStore {
         }
     }
 
-    private func saveSummary() {
+    /// `keepingUnfinished`: for the save after the main scan, carry over the last scan's
+    /// numbers for the extra checks that haven't reported yet, so they aren't forgotten if
+    /// the app is closed before they finish.
+    private func saveSummary(keepingUnfinished: Bool = false) {
         var summary = ScanSummary()
-        for category in availableCategories where isLoaded(category) {
-            summary.bytes[category.rawValue] = liveBytes(category)
-            summary.counts[category.rawValue] = liveCount(category)
+        for category in availableCategories {
+            if isLoaded(category) {
+                summary.bytes[category.rawValue] = liveBytes(category)
+                summary.counts[category.rawValue] = liveCount(category)
+            } else if keepingUnfinished, let old = lastSummary {
+                summary.bytes[category.rawValue] = old.bytes[category.rawValue]
+                summary.counts[category.rawValue] = old.counts[category.rawValue]
+            }
         }
-        summary.totalFreeable = totalFreeableBytes
+        // Mid-scan the live total leaves out the checks still running, so count their
+        // carried-over numbers too: the headline must not dip and then climb back.
+        var carried: Int64 = 0
+        if keepingUnfinished {
+            for category in availableCategories where !isLoaded(category) {
+                carried += summary.bytes[category.rawValue] ?? 0
+            }
+        }
+        // Never above the last full scan's total: carried numbers can overlap live ones.
+        let previous = lastSummary?.totalFreeable ?? 0
+        summary.totalFreeable = max(totalFreeableBytes, min(previous, totalFreeableBytes + carried))
         summary.finishedAt = Date()
         summary.save()
         lastSummary = summary
@@ -526,7 +667,7 @@ final class ScanStore {
         if screenshots.value == nil { screenshots = .loading }
         let items = await photos.fetchScreenshots()
         guard !Task.isCancelled else { return }
-        screenshots = .loaded(items)
+        screenshots = .loaded(items.filter { !removedDuringScan.contains($0.id) })
     }
 
     private func loadVideos() async {
@@ -534,7 +675,7 @@ final class ScanStore {
         if videos.value == nil { videos = .loading }
         let items = await photos.fetchVideos()
         guard !Task.isCancelled else { return }
-        videos = .loaded(items)
+        videos = .loaded(items.filter { !removedDuringScan.contains($0.id) })
     }
 
     private func loadChats() async {
@@ -542,7 +683,7 @@ final class ScanStore {
         if chats.value == nil { chats = .loading }
         let items = await chatScanner.findChatSaved()
         guard !Task.isCancelled else { return }
-        chats = .loaded(items)
+        chats = .loaded(items.filter { !removedDuringScan.contains($0.id) })
     }
 
     private func loadExpired() async {
@@ -550,7 +691,7 @@ final class ScanStore {
         if expired.value == nil { expired = .loading }
         let items = await expiryScanner.findExpired()
         guard !Task.isCancelled else { return }
-        expired = .loaded(items)
+        expired = .loaded(items.filter { !removedDuringScan.contains($0.id) })
     }
 
     private func loadTrims() async {
@@ -564,7 +705,7 @@ final class ScanStore {
             trimPairs = live
             saveTrimPairs()
         }
-        trims = .loaded(items)
+        trims = .loaded(items.filter { !removedDuringScan.contains($0.id) })
     }
 
     private func loadLivePhotos() async {
@@ -572,7 +713,7 @@ final class ScanStore {
         if livePhotos.value == nil { livePhotos = .loading }
         let items = await livePhotoScanner.findLivePhotos()
         guard !Task.isCancelled else { return }
-        livePhotos = .loaded(items.filter { !convertedLivePhotos.contains($0.id) })
+        livePhotos = .loaded(items.filter { !convertedLivePhotos.contains($0.id) && !removedDuringScan.contains($0.id) })
     }
 
     /// Remembers a conversion so neither the original nor its still is offered again.
@@ -649,21 +790,31 @@ final class ScanStore {
                 calibration = data
             #endif
             }
-            // Publish at most twice a second: re-sorting and re-diffing a thousand groups
+            // Publish at most once a second: re-sorting and re-diffing a thousand groups
             // more often than that makes scrolling stutter on big libraries.
-            if Date().timeIntervalSince(lastPublish) > 0.5 {
+            if Date().timeIntervalSince(lastPublish) > 1 {
                 publish(order.compactMap { groups[$0] }, blurryItems, accidentalShots)
                 lastPublish = Date()
             }
         }
+        // A cancelled scan's stream just ends; it must not publish over the scan that replaced it.
+        guard !Task.isCancelled else { return }
         publish(order.compactMap { groups[$0] }, blurryItems, accidentalShots)
         similarProgress = nil
     }
 
     /// Newest groups first, as the list reads (FR-SIM-2).
     private func publish(_ groups: [SimilarGroup], _ blurryItems: [MediaItem], _ accidentalShots: [AccidentalShot]) {
-        similar = .loaded(groups.map(applyingOverrides).sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) })
-        blurry = .loaded(blurryItems.sorted { ($0.creationDate ?? .distantPast) > ($1.creationDate ?? .distantPast) })
-        accidental = .loaded(accidentalShots.sorted { ($0.item.creationDate ?? .distantPast) > ($1.item.creationDate ?? .distantPast) })
+        let gone = removedDuringScan
+        let live: [SimilarGroup] = gone.isEmpty ? groups : groups.compactMap { group in
+            var group = group
+            group.members.removeAll { gone.contains($0.id) }
+            guard group.members.count > 1 else { return nil }
+            if !group.members.contains(where: { $0.id == group.bestID }) { group.bestID = group.members[0].id }
+            return group
+        }
+        similar = .loaded(live.map(applyingOverrides).sorted { ($0.date ?? .distantPast) > ($1.date ?? .distantPast) })
+        blurry = .loaded(blurryItems.filter { !gone.contains($0.id) }.sorted { ($0.creationDate ?? .distantPast) > ($1.creationDate ?? .distantPast) })
+        accidental = .loaded(accidentalShots.filter { !gone.contains($0.id) }.sorted { ($0.item.creationDate ?? .distantPast) > ($1.item.creationDate ?? .distantPast) })
     }
 }
