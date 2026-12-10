@@ -2,6 +2,8 @@
 
 **Keep what matters.** Tidykeep is an iPhone storage cleaner. It finds similar photos, screenshots, large videos and duplicate contacts, and removes only what you approve on a final Review screen. Everything runs on the device: no account, no network, no uploads.
 
+**Live on the App Store:** [TidyKeep](https://apps.apple.com/us/app/tidykeep/id6816012774)
+
 Built for the AppFactory *App Builder Intern* selection task.
 
 ## Smart categories (post-submission)
@@ -31,7 +33,7 @@ Both feed the same cart and Review screen as everything else.
 | Bonus: Compress large videos (HEVC copy saved first; original goes to Review) | ✅ |
 | Bonus: Private vault (Face ID / passcode, on-device only; originals go to Review) | ✅ |
 | Bonus: Calendar cleanup (duplicate and year-old single events, .ics backup first) | ✅ |
-| TestFlight | ⏳ |
+| TestFlight and App Store release | ✅ |
 
 ## Build
 
